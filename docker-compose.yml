@@ -1,0 +1,89 @@
+services:
+  aiogram-bot:
+    container_name: bot-container
+    image: bot
+    stop_signal: SIGINT
+    restart: always
+    build:
+      context: .
+      target: final
+    entrypoint: ["/app/docker-entrypoint.sh"]
+    command: ["python", "app/bot.py", "run"]
+    volumes:
+      - .env:/app/.env
+    logging:
+      driver: 'json-file'
+      options:
+        max-size: '50m'
+        max-file: '4'
+    environment:
+      - LC_ALL=ru_RU.UTF-8
+      - LANG=ru_RU.UTF-8
+      - DOCKER_CONTAINER=true
+    depends_on:
+      postgres:
+        condition: service_healthy
+      redis:
+        condition: service_healthy
+    networks:
+      - aiogramnetwork
+    healthcheck:
+      test: ["CMD", "python", "-c", "import sys; sys.exit(0)"]
+      interval: 30s
+      timeout: 10s
+      retries: 3
+      start_period: 40s
+
+  postgres:
+    image: postgres:16.2-alpine3.19
+    container_name: postgres-container
+    restart: always
+    stop_signal: SIGINT
+    environment:
+      POSTGRES_PASSWORD: ${DB_PASSWORD}
+      POSTGRES_USER: ${DB_USER}
+      POSTGRES_DB: ${DB_TABLE}
+      PGDATA: "/var/lib/postgresql/data/pgdata"
+    ports:
+      - "5434:5432"
+    volumes:
+      - pgdata:/var/lib/postgresql/data
+    networks:
+      - aiogramnetwork
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U ${DB_USER} -d ${DB_TABLE}"]
+      interval: 5s
+      timeout: 5s
+      retries: 5
+      start_period: 10s
+
+  redis:
+    container_name: redis-container
+    image: redis:7.2.4-alpine
+    restart: always
+    stop_signal: SIGINT
+    command: "redis-server"
+    healthcheck:
+      test: ["CMD", "redis-cli", "ping"]
+      interval: 5s
+      timeout: 3s
+      retries: 5
+      start_period: 10s
+    ports:
+      - 6380:6379
+    volumes:
+      - redis_data:/data
+    networks:
+      - aiogramnetwork
+
+networks:
+  aiogramnetwork:
+    driver: bridge
+
+volumes:
+  redis_data:
+    driver: local
+  pgdata:
+    driver: local
+
+# Миграции применяются автоматически через docker-entrypoint.sh при запуске контейнера
